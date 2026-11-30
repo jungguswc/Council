@@ -1157,6 +1157,10 @@ function paintVlog(){
 var VIEWERS = [], VIEWER_MAX = 30;
 var PW_CHARS = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function genPw(){
+  var a = new Uint32Array(4); (window.crypto||{getRandomValues:function(x){ for(var i=0;i<x.length;i++) x[i]=Math.floor(Math.random()*4294967296); return x; }}).getRandomValues(a);
+  return Array.prototype.map.call(a, function(n){ return String(n%10); }).join("");
+}
+function genPwStrong(){
   var a = new Uint32Array(10); (window.crypto||{getRandomValues:function(x){ for(var i=0;i<x.length;i++) x[i]=Math.floor(Math.random()*4294967296); return x; }}).getRandomValues(a);
   return Array.prototype.map.call(a, function(n){ return PW_CHARS.charAt(n%PW_CHARS.length); }).join("");
 }
@@ -1192,12 +1196,12 @@ function paintViewers(){
     '<div class="form-grid" style="margin-top:8px">'+
     '<label>이름<input id="v-name" autocomplete="off"></label>'+
     '<label>아이디 (영문·숫자 4자 이상)<input id="v-id" autocomplete="off"></label>'+
-    '<label>비밀번호 (8자 이상)<input id="v-pw" autocomplete="off"></label>'+
-    '<label>&nbsp;<button class="btn btn-line" type="button" onclick="document.getElementById(\'v-pw\').value=genPw()">무작위 비밀번호 만들기</button></label>'+
+    '<label>비밀번호 (4자 이상, 숫자 4자리 가능)<input id="v-pw" autocomplete="off"></label>'+
+    '<label>&nbsp;<button class="btn btn-line" type="button" onclick="document.getElementById(\'v-pw\').value=genPw()">무작위 4자리 번호 만들기</button></label>'+
     '</div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-navy" onclick="addViewer()">열람 계정 추가</button>'+
     '<button class="btn btn-line" onclick="openBulkViewers()">여러 명 한꺼번에 만들기</button></div>';
 }
-var VERR = {bad_id:"아이디는 영문·숫자·._- 4~30자로 입력하세요.", id_taken:"이미 쓰고 있는 아이디입니다.", too_many:"열람 계정 최대 인원을 넘었습니다.", bad_name:"이름을 입력하세요.", weak:"비밀번호는 8자 이상으로 입력하세요."};
+var VERR = {bad_id:"아이디는 영문·숫자·._- 4~30자로 입력하세요.", id_taken:"이미 쓰고 있는 아이디입니다.", too_many:"열람 계정 최대 인원을 넘었습니다.", bad_name:"이름을 입력하세요.", weak:"비밀번호는 4자 이상으로 입력하세요."};
 async function viewerCall(payload){
   var d = await api(Object.assign({token:TOKEN}, payload));
   if(d && d.error==="auth"){ handleAuthLost(); return null; }
@@ -1207,7 +1211,7 @@ async function addViewer(){
   var name = document.getElementById("v-name").value.trim(), id = document.getElementById("v-id").value.trim(), pw = document.getElementById("v-pw").value;
   if(!name){ toast("이름을 입력하세요."); return; }
   if(!id){ toast("아이디를 입력하세요."); return; }
-  if(pw.length<8){ toast("비밀번호는 8자 이상으로 입력하세요."); return; }
+  if(pw.length<4){ toast("비밀번호는 4자 이상으로 입력하세요."); return; }
   try{
     var d = await viewerCall({action:"viewerSave", id:id, name:name, pw:pw});
     if(!d) return;
@@ -1223,12 +1227,12 @@ async function addViewer(){
 function openResetViewer(id){
   var v = VIEWERS.filter(function(x){return x.id===id;})[0]; if(!v) return;
   showModal('<h3>비밀번호 재설정</h3><div class="modal-sub">'+esc(v.name)+' ('+esc(v.id)+') · 재설정하면 이 분의 기존 로그인이 풀립니다.</div>'+
-    '<div class="form-grid full"><label>새 비밀번호 (8자 이상)<input id="v-newpw" autocomplete="off" value="'+escAttr(genPw())+'"></label></div>'+
+    '<div class="form-grid full"><label>새 비밀번호 (4자 이상)<input id="v-newpw" autocomplete="off" value="'+escAttr(genPw())+'"></label></div>'+
     '<div class="modal-actions"><button class="btn btn-line" onclick="closeModal()">취소</button><button class="btn btn-navy" onclick="doResetViewer(\''+escAttr(id)+'\')">재설정</button></div>');
 }
 async function doResetViewer(id){
   var pw = document.getElementById("v-newpw").value;
-  if(pw.length<8){ toast("비밀번호는 8자 이상으로 입력하세요."); return; }
+  if(pw.length<4){ toast("비밀번호는 4자 이상으로 입력하세요."); return; }
   try{
     var d = await viewerCall({action:"viewerSave", id:id, pw:pw});
     if(d && d.ok){
@@ -1255,8 +1259,8 @@ async function deleteViewer(id){
   }catch(e){ toast("서버에 연결하지 못했습니다."); }
 }
 function openBulkViewers(){
-  showModal('<h3>여러 명 한꺼번에 만들기</h3><div class="modal-sub">한 줄에 한 명씩 이름을 붙여넣으세요. 아이디(앞글자+번호)와 비밀번호는 자동으로 만듭니다.</div>'+
-    '<div class="form-grid full"><label>아이디 앞글자 (영문)<input id="b-prefix" value="exp"></label>'+
+  showModal('<h3>여러 명 한꺼번에 만들기</h3><div class="modal-sub">한 줄에 한 명씩 이름을 붙여넣으세요. 아이디(앞글자-번호, 예: recomend-1)와 4자리 비밀번호는 자동으로 만듭니다.</div>'+
+    '<div class="form-grid full"><label>아이디 앞글자 (영문)<input id="b-prefix" value="recomend"></label>'+
     '<label>이름 목록<textarea id="b-names" rows="8" placeholder="한 줄에 한 명씩 입력"></textarea></label></div>'+
     '<div class="modal-actions"><button class="btn btn-line" onclick="closeModal()">취소</button><button class="btn btn-navy" onclick="doBulkViewers()">만들기</button></div>');
 }
@@ -1269,7 +1273,7 @@ async function doBulkViewers(){
   var used = {}; VIEWERS.forEach(function(v){ used[v.id]=1; });
   var n = 0, results = [];
   for(var i=0;i<names.length;i++){
-    var id; do{ n++; id = prefix+String(n).padStart(2,"0"); }while(used[id]);
+    var id; do{ n++; id = prefix+"-"+n; }while(used[id]);
     used[id] = 1;
     var pw = genPw(), ok = false, why = "";
     try{
