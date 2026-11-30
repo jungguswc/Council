@@ -37,6 +37,8 @@
   button.s { padding:4px 9px; font-size:13px; }
   table.t { width:100%; border-collapse:collapse; background:#fff; }
   table.t th, table.t td { border-bottom:1px solid var(--line); padding:8px 8px; text-align:left; vertical-align:top; font-size:14px; }
+  table.t td, table.t th { word-break:keep-all; }
+  table.t td b, table.t td.nm, table.t th { white-space:nowrap; }
   table.t th { background:#f0f3f7; font-weight:bold; color:#3a4757; position:sticky; top:0; }
   table.t tr.click { cursor:pointer; } table.t tr.click:hover td { background:#f6f9fd; }
   .muted { color:var(--sub); font-size:13px; }
@@ -129,8 +131,8 @@
 <div id="toast"></div>
 <div id="loading">처리 중입니다...</div>
 
-<script src="logic.js?v=20261127d"></script>
-<script src="config.js?v=20261127d"></script>
+<script src="logic.js?v=20261130a"></script>
+<script src="config.js?v=20261130a"></script>
 
 <script>
 var S = { db:null, today:'', user:'', canEdit:false, view:'home',
@@ -304,7 +306,7 @@ function vMembers() {
     var past = {}; S.db.appts.forEach(function (a) { if (a.memberId === m.id && curIds.indexOf(a.id) < 0) past[a.orgName] = 1; });
     var aw = S.db.awards.filter(function (w) { return w.memberId === m.id && !w.canceled; }).sort(function (a, b) { return a.year < b.year ? 1 : -1; });
     var awTxt = aw.map(function (w) { return w.year + ' ' + [w.event, w.awardType].filter(Boolean).join(' '); }).join('\n');
-    return '<tr class="click" onclick="showMember(\'' + m.id + '\')"><td><b>' + esc(m.name) + '</b></td><td>' + esc(m.agency) + '</td><td>' + esc(m.position) + '</td><td>' + esc(m.mobile) + '</td><td>' + (curTxt ? esc(curTxt) : '<span class="muted">없음</span>') + '</td><td class="muted">' + esc(Object.keys(past).join(', ')) + '</td><td class="pre">' + esc(awTxt) + '</td></tr>';
+    return '<tr class="click" onclick="showMember(\'' + m.id + '\')"><td><b>' + esc(m.name) + '</b></td><td>' + esc(m.agency) + '</td><td>' + esc(m.position) + '</td><td class="nm">' + esc(m.mobile) + '</td><td>' + (curTxt ? esc(curTxt) : '<span class="muted">없음</span>') + '</td><td class="muted">' + esc(Object.keys(past).join(', ')) + '</td><td class="pre">' + esc(awTxt) + '</td></tr>';
   }).join('') || '<tr><td colspan="7" class="muted">해당 이름의 위원이 없습니다.</td></tr>') + '</table></div>' + (list.length > 300 ? '<div class="muted">앞의 300명만 보입니다. 이름을 더 입력해 주세요.</div>' : '') + '</div>';
   if (others.length) h += '<div class="card"><h2>위원이 아닌 표창 수상자</h2><div class="scroll"><table class="t"><tr><th>연도</th><th>수여 행사</th><th>훈격</th><th>성명</th><th>소속</th></tr>' + others.map(function (w) { return '<tr><td>' + w.year + '</td><td>' + esc(w.event) + '</td><td>' + esc(w.awardType) + '</td><td><b>' + esc(w.personName) + '</b></td><td>' + esc([w.personAgency, w.personPosition].filter(Boolean).join(' ')) + '</td></tr>'; }).join('') + '</table></div></div>';
   return h;
@@ -351,7 +353,7 @@ function vAwards() {
     (S.canEdit ? '<button class="b p" onclick="formAward()">+ 표창 등록</button><button class="b" onclick="formAwardImport()">표창 일괄 등록</button><button class="b" onclick="formDedupe()">중복 정리</button>' : '') + '<button class="b" onclick="xlsxAwards()">엑셀 내려받기</button></div>';
   var filtered = f.year || f.type || f.event || f.name;
   h += '<div class="bar" style="margin-bottom:6px"><span class="muted">' + rows.length + '건</span>' + (S.canEdit && filtered && rows.length ? '<span class="sp"></span><button class="b s d" onclick="formDeleteShown()">지금 보이는 ' + rows.length + '건 삭제</button>' : '') + '</div><div class="scroll"><table class="t"><tr><th>연도</th><th>수여 행사</th><th>표창명</th><th>훈격</th><th>성명</th><th>소속</th><th>위원 여부</th><th>공적</th><th>비고</th>' + (S.canEdit ? '<th></th>' : '') + '</tr>' + (rows.map(function (w) { var p = L_awardPerson(S.db, w);
-    return '<tr' + (p.isMember ? ' class="click" onclick="showMember(\'' + w.memberId + '\')"' : (S.canEdit ? ' class="click" onclick="formEditAward(\'' + w.id + '\')"' : '')) + '><td>' + w.year + '</td><td>' + esc(w.event) + '</td><td>' + esc(w.awardName) + '</td><td><b>' + esc(w.awardType) + '</b></td><td>' + esc(p.name) + '</td><td>' + esc([p.agency, p.position].filter(Boolean).join(' ')) + '</td><td>' + (p.isMember ? '<span class="tag st-재직">위원</span> <span class="muted">' + esc(w.orgAtTime) + '</span>' : '<span class="tag st-기타">위원 아님</span>') + '</td><td>' + esc(w.title) + '</td><td>' + esc(w.memo) + '</td>' + (S.canEdit ? '<td><button class="b s" onclick="event.stopPropagation();formEditAward(\'' + w.id + '\')">수정·삭제</button></td>' : '') + '</tr>'; }).join('') || '<tr><td colspan="10" class="muted">해당 기록이 없습니다.</td></tr>') + '</table></div></div>';
+    return '<tr' + (p.isMember ? ' class="click" onclick="showMember(\'' + w.memberId + '\')"' : (S.canEdit ? ' class="click" onclick="formEditAward(\'' + w.id + '\')"' : '')) + '><td>' + w.year + '</td><td>' + esc(w.event) + '</td><td>' + esc(w.awardName) + '</td><td><b>' + esc(w.awardType) + '</b></td><td class="nm">' + esc(p.name) + '</td><td>' + esc([p.agency, p.position].filter(Boolean).join(' ')) + '</td><td>' + (p.isMember ? '<span class="tag st-재직">위원</span> <span class="muted">' + esc(w.orgAtTime) + '</span>' : '<span class="tag st-기타">위원 아님</span>') + '</td><td>' + esc(w.title) + '</td><td>' + esc(w.memo) + '</td>' + (S.canEdit ? '<td><button class="b s" onclick="event.stopPropagation();formEditAward(\'' + w.id + '\')">수정·삭제</button></td>' : '') + '</tr>'; }).join('') || '<tr><td colspan="10" class="muted">해당 기록이 없습니다.</td></tr>') + '</table></div></div>';
   return h;
 }
 
