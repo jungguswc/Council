@@ -131,8 +131,8 @@
 <div id="toast"></div>
 <div id="loading">처리 중입니다...</div>
 
-<script src="logic.js?v=20261130a"></script>
-<script src="config.js?v=20261130a"></script>
+<script src="logic.js?v=20261130b"></script>
+<script src="config.js?v=20261130b"></script>
 
 <script>
 var S = { db:null, today:'', user:'', canEdit:false, view:'home',
@@ -270,7 +270,7 @@ function vRoster() {
     '<span class="sp"></span>' +
     (S.canEdit ? '<button class="b p" onclick="formAppoint()">+ 위원 위촉</button>' : '') + '</div>' +
     '<div class="bar"><label><input type="checkbox" ' + (f.hideContact ? 'checked' : '') + ' onchange="S.f.hideContact=this.checked"> 출력할 때 연락처 빼기</label><span class="sp"></span>' +
-    '<button class="b" onclick="printView()">한글 양식으로 보기·인쇄</button><button class="b" onclick="download(\'xlsx\')">엑셀 내려받기</button><button class="b" onclick="download(\'pdf\')">PDF 내려받기</button>' + (S.canEdit ? '<button class="b" onclick="formConsentBulk()">위촉동의서 출력</button><button class="b" onclick="xlsxAccounts()">회의수당 계좌 목록</button>' : '') + '</div>' +
+    '<button class="b p" onclick="formPhones()">문자용 번호 모으기</button><button class="b" onclick="printView()">한글 양식으로 보기·인쇄</button><button class="b" onclick="download(\'xlsx\')">엑셀 내려받기</button><button class="b" onclick="download(\'pdf\')">PDF 내려받기</button>' + (S.canEdit ? '<button class="b" onclick="formConsentBulk()">위촉동의서 출력</button><button class="b" onclick="xlsxAccounts()">회의수당 계좌 목록</button>' : '') + '</div>' +
     '<div id="rt"></div></div>';
   setTimeout(renderRosterTable, 0);
   return h;
@@ -453,6 +453,51 @@ function showMember(id) {
   h += '<div class="card"><h2>변동이력</h2>' + histTable(hist) + '</div><div class="actions"><button class="b" onclick="closeModal()">닫기</button></div>';
   openModal(h);
 }
+// ---------- 문자용 번호 모으기 ----------
+function phoneRows() {
+  var f = S.f, q = nameKey(f.q), list = [], seen = {};
+  if (q) ORG_TYPES.forEach(function (t) { orgNames(t).forEach(function (n) { list.push([t, n]); }); });
+  else (f.orgName ? [f.orgName] : orgNames(f.orgType)).forEach(function (n) { list.push([f.orgType, n]); });
+  var out = [];
+  list.forEach(function (tn) { L_roster(S.db, tn[0], tn[1], f.date || S.today).forEach(function (r) {
+    if (!nameHit(r.member.name, q) || seen[r.member.id]) return; seen[r.member.id] = 1;
+    out.push({ id: r.member.id, name: r.member.name, org: tn[0] === tn[1] ? tn[1] : tn[1], role: r.appt.role, agency: r.member.agency, phone: String(r.member.mobile || '').trim() });
+  }); });
+  return out;
+}
+function formPhones() {
+  var f = S.f, rows = phoneRows();
+  S.ph = { rows: rows, sep: S.ph ? S.ph.sep : 'nl' };
+  var title = f.q ? '"' + f.q.trim() + '" 검색 결과' : (f.orgName || (f.orgType + (orgNames(f.orgType).length > 1 ? ' 전체' : '')));
+  var h = '<h3>문자용 번호 모으기 <span class="muted">' + esc(title) + ' · ' + fmt(f.date || S.today) + ' 기준</span></h3>' +
+    '<div class="bar"><label><input type="checkbox" checked onchange="document.querySelectorAll(\'.phc:not(:disabled)\').forEach(function(c){c.checked=this.checked}.bind(this));phUpdate()"> 전체 선택</label>' +
+    '<span class="sp"></span><label><input type="radio" name="phsep" value="nl"' + (S.ph.sep === 'nl' ? ' checked' : '') + ' onchange="S.ph.sep=this.value;phUpdate()"> 한 줄에 하나</label> <label><input type="radio" name="phsep" value="comma"' + (S.ph.sep === 'comma' ? ' checked' : '') + ' onchange="S.ph.sep=this.value;phUpdate()"> 쉼표로 잇기</label></div>' +
+    '<div class="scroll" style="max-height:300px;overflow:auto"><table class="t"><tr><th></th><th>성명</th><th>휴대폰</th><th>협의체·분과</th><th>소속</th></tr>' + rows.map(function (r, i) {
+      return '<tr><td><input type="checkbox" class="phc" data-i="' + i + '"' + (r.phone ? ' checked' : ' disabled') + ' onchange="phUpdate()"></td><td class="nm"><b>' + esc(r.name) + '</b></td><td class="nm">' + (r.phone ? esc(r.phone) : '<span class="muted">번호 없음</span>') + '</td><td>' + esc(r.org) + (r.role && r.role !== '위원' ? ' (' + esc(r.role) + ')' : '') + '</td><td>' + esc(r.agency) + '</td></tr>'; }).join('') + '</table></div>' +
+    '<div id="phsum" style="margin:10px 0 6px"></div><textarea id="phtxt" readonly style="width:100%;height:110px;font-size:14px"></textarea>' +
+    '<div class="actions"><button class="b" onclick="closeModal()">닫기</button><button class="b" onclick="phXlsx()">엑셀 내려받기</button><button class="b p" onclick="phCopy()">번호 복사</button></div>';
+  openModal(h); phUpdate();
+}
+function phSelected() { var out = [], seen = {}; document.querySelectorAll('.phc:checked').forEach(function (c) { var r = S.ph.rows[+c.getAttribute('data-i')], k = r.phone.replace(/\D/g, ''); if (k && !seen[k]) { seen[k] = 1; out.push(r); } }); return out; }
+function phUpdate() {
+  var sel = phSelected(), none = S.ph.rows.filter(function (r) { return !r.phone; });
+  document.getElementById('phtxt').value = sel.map(function (r) { return r.phone; }).join(S.ph.sep === 'comma' ? ',' : '\n');
+  document.getElementById('phsum').innerHTML = '<b>' + sel.length + '명</b> 선택' + (none.length ? ' · <span style="color:var(--red)">번호 없는 위원 ' + none.length + '명 제외</span> <span class="muted">(' + esc(none.map(function (r) { return r.name; }).join(', ')) + ')</span>' : '');
+}
+function phCopy() {
+  var t = document.getElementById('phtxt'), n = phSelected().length; if (!n) return toast('선택한 번호가 없습니다.');
+  function ok() { toast(n + '명 번호를 복사했습니다. 문자 발송 화면에 붙여 넣으세요(Ctrl+V).'); }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.value).then(ok, function () { t.select(); document.execCommand('copy'); ok(); });
+  else { t.select(); document.execCommand('copy'); ok(); }
+}
+function phXlsx() {
+  var sel = phSelected(); if (!sel.length) return toast('선택한 번호가 없습니다.');
+  var ws = XLSX.utils.aoa_to_sheet([['성명', '휴대폰', '협의체·분과', '직책', '소속']].concat(sel.map(function (r) { return [r.name, r.phone, r.org, r.role, r.agency]; })));
+  ws['!cols'] = [10, 16, 18, 10, 28].map(function (w) { return { wch: w }; });
+  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '문자발송');
+  XLSX.writeFile(wb, (S.f.date || S.today).replace(/-/g, '') + ' ' + (S.f.orgName || S.f.orgType) + ' 문자발송 번호.xlsx');
+}
+
 // ---------- 위촉 동의서 ----------
 var CONSENT_TPL = {"rep": {"w": [5.33, 2.66, 2.66, 2.96, 2.96, 7.4, 7.4, 13.02, 22.49, 5.92, 5.92, 10.65, 10.65], "cells": [[0, 0, 1, 4, 9.0, "붙임 2"], [0, 4, 1, 9, 9.0, "11기 중구지역사회보장협의체 위원 위촉 동의서"], [1, 0, 1, 13, 0.7, ""], [2, 0, 1, 9, 3.2, "1. 인적사항"], [2, 9, 1, 2, 3.2, "접수번호"], [2, 11, 1, 2, 3.2, "대구 중구 2026-"], [3, 0, 1, 3, 6.5, "성 명"], [3, 3, 1, 4, 6.5, ""], [3, 7, 1, 1, 6.5, "주민등록번호"], [3, 8, 1, 1, 6.5, ""], [3, 9, 1, 2, 5.4, "신청구분"], [3, 11, 1, 2, 6.5, " 대표협의체위원"], [4, 0, 1, 5, 6.5, "등록기준지\n(본적)"], [4, 5, 1, 4, 6.5, ""], [4, 9, 1, 2, 5.4, "휴대전화"], [4, 11, 1, 2, 6.5, ""], [5, 0, 1, 5, 5.3, "계좌번호"], [5, 5, 1, 4, 5.3, ""], [5, 9, 1, 2, 5.3, "담당업무\n/직위"], [5, 11, 1, 2, 5.3, ""], [6, 0, 4, 1, 15.6, "소속\n기관\n·\n단체"], [6, 1, 1, 5, 5.7, "기관, 단체명"], [6, 6, 1, 3, 5.7, ""], [6, 9, 2, 2, 7.1, "전화번호"], [6, 11, 2, 2, 7.1, "053)"], [7, 1, 2, 5, 3.7, "E-mail"], [7, 6, 2, 3, 3.7, ""], [8, 9, 2, 2, 8.3, "팩스번호"], [8, 11, 2, 2, 8.3, "053)"], [9, 1, 1, 5, 6.0, "주소\n(*우편수신)"], [9, 6, 1, 3, 6.0, ""], [10, 0, 1, 13, 3.2, "2. 신청 분야 및 주요경력사항"], [11, 0, 6, 5, 24.7, "구 분\n(해당부문√표시, 중복가능)"], [11, 5, 2, 2, 8.8, "사회보장영역"], [11, 7, 1, 1, 4.0, "지역돌봄 □"], [11, 8, 1, 2, 4.0, "보호안전 □"], [11, 10, 1, 3, 4.0, "  교육복지 □"], [12, 7, 1, 1, 4.8, "고용복지 □"], [12, 8, 1, 2, 4.8, "여가문화 □"], [12, 10, 1, 2, 4.8, "주거환경 □"], [12, 12, 1, 1, 4.8, "건강증진 □"], [13, 5, 4, 2, 16.0, "소속"], [13, 7, 1, 6, 4.0, "□ 사회보장관련 학식과 경험이 풍부한 자"], [14, 7, 1, 6, 4.0, "□ 사회보장관련 서비스 제공하는 공공기관, 법인, 단체"], [15, 7, 1, 6, 4.0, "□ 시민대표, 연구기관, 공익단체"], [16, 7, 1, 6, 4.0, "□ 고용, 주거, 교육, 여가문화, 환경, 생활체육, 기업체 관련 단체"], [17, 0, 4, 2, 13.8, "주요\n경력"], [17, 2, 1, 5, 4.0, "기 간"], [17, 7, 1, 1, 4.0, "직 장 명"], [17, 8, 1, 1, 4.0, "직 위"], [17, 9, 1, 4, 4.0, "담 당 업 무"], [18, 2, 1, 5, 3.2, ""], [18, 7, 1, 1, 3.2, ""], [18, 8, 1, 1, 3.2, ""], [18, 9, 1, 4, 3.2, ""], [19, 2, 1, 5, 3.2, ""], [19, 7, 1, 1, 3.2, ""], [19, 8, 1, 1, 3.2, ""], [19, 9, 1, 4, 3.2, ""], [20, 2, 1, 5, 3.2, ""], [20, 7, 1, 1, 3.2, ""], [20, 8, 1, 1, 3.2, ""], [20, 9, 1, 4, 3.2, ""], [21, 0, 1, 13, 3.2, "3. 신청 동기"], [22, 0, 1, 13, 7.6, ""], [23, 0, 1, 13, 32.6, "상기와 같이 「사회보장급여의 이용,제공 및 수급권자 발굴에 관한 법률」\n제41조의 규정에 의거 대구중구지역사회보장협의체 대표협의체 위원으로 \n위촉됨을 동의합니다.\n2026년     월     일  \n                                             성 명 :                     (인)\n대구광역시중구지역사회보장협의체 위원장 귀하"], [24, 0, 1, 13, 29.1, "※ 개인정보 수집,이용 안내\n중구지역사회보장협의체 위원 위촉 및 위원회의 원활한 운영을 위하여 다음과 같이 개인정보를 수집,이용하며, 수집된 정보는 서비스 제공의 목적 외 용도로는 사용되지 않습니다.\n○ 개인정보 수집,이용 목적 : 중구지역사회보장협의체 운영 및 복지관련 시책 홍보 등\n○ 개인정보 수집,이용 기간 : 신청일로부터 본인의 취소 요청시 까지\n○ 수집되는 개인정보 항목 : 주소, 생년월일(주민등록번호), 경력, 휴대전화번호, e-mail\n○ 개인정보 수집에 거부할 수 있으며, 동의 거부시 지역사회보장협의체 위원 자격이 제한됩니다.\n 개인정보 수집에 관한 위 내용을 확인 하였으며 개인정보 수집, 이용에 동의합니다 □"]]}, "sil": {"w": [5.33, 2.66, 2.66, 2.96, 2.96, 7.4, 7.4, 13.02, 22.49, 5.92, 5.92, 10.65, 10.65], "cells": [[0, 0, 1, 4, 9.0, "붙임 2"], [0, 4, 1, 9, 9.0, "11기 중구지역사회보장협의체 위원 위촉 동의서"], [1, 0, 1, 13, 0.7, ""], [2, 0, 1, 9, 3.2, "1. 인적사항"], [2, 9, 1, 2, 3.2, "접수번호"], [2, 11, 1, 2, 3.2, "대구 중구 2026-"], [3, 0, 1, 3, 6.5, "성 명"], [3, 3, 1, 4, 6.5, ""], [3, 7, 1, 1, 6.5, "주민등록번호"], [3, 8, 1, 1, 6.5, ""], [3, 9, 1, 2, 6.5, "신청구분"], [3, 11, 1, 2, 6.5, " 실무협의체위원"], [4, 0, 1, 5, 6.5, "계좌번호"], [4, 5, 1, 4, 6.5, ""], [4, 9, 1, 2, 6.5, "휴대전화"], [4, 11, 1, 2, 6.5, ""], [5, 0, 5, 1, 18.2, "소속\n기관\n·\n단체"], [5, 1, 2, 5, 5.5, "기관, 단체명"], [5, 6, 2, 3, 5.5, ""], [5, 9, 1, 2, 5.3, "담당업무\n/직위"], [5, 11, 1, 2, 5.3, ""], [6, 9, 2, 2, 6.5, "전화번호"], [6, 11, 2, 2, 6.5, "053)"], [7, 1, 2, 5, 6.5, "E-mail"], [7, 6, 2, 3, 6.5, ""], [8, 9, 2, 2, 6.5, "팩스번호"], [8, 11, 2, 2, 6.5, "053)"], [9, 1, 1, 5, 6.2, "주소\n(*우편수신)"], [9, 6, 1, 3, 6.2, ""], [10, 0, 1, 13, 3.2, "2. 신청 분야 및 주요경력사항"], [11, 0, 6, 5, 20.5, "구 분\n(해당부문√표시, 중복가능)"], [11, 5, 2, 2, 7.4, "사회보장영역"], [11, 7, 1, 1, 3.2, "지역돌봄 □"], [11, 8, 1, 2, 3.2, "보호안전 □"], [11, 10, 1, 3, 3.2, "  교육복지 □"], [12, 7, 1, 1, 4.1, "고용복지 □"], [12, 8, 1, 2, 4.1, "여가문화 □"], [12, 10, 1, 2, 4.1, "주거환경 □"], [12, 12, 1, 1, 4.1, "건강증진 □"], [13, 5, 4, 2, 13.1, "소속"], [13, 7, 1, 6, 3.2, "□ 사회보장관련 학식과 경험이 풍부한 자"], [14, 7, 1, 6, 3.2, "□ 사회보장관련 서비스 제공하는 공공기관, 법인, 단체"], [15, 7, 1, 6, 3.2, "□ 시민대표, 연구기관, 공익단체"], [16, 7, 1, 6, 3.2, "□ 고용, 주거, 교육, 여가문화, 환경, 생활체육, 기업체 관련 단체"], [17, 0, 4, 2, 13.1, "주요\n경력"], [17, 2, 1, 5, 3.2, "기 간"], [17, 7, 1, 1, 3.2, "직 장 명"], [17, 8, 1, 1, 3.2, "직 위"], [17, 9, 1, 4, 3.2, "담 당 업 무"], [18, 2, 1, 5, 3.2, ""], [18, 7, 1, 1, 3.2, ""], [18, 8, 1, 1, 3.2, ""], [18, 9, 1, 4, 3.2, ""], [19, 2, 1, 5, 3.2, ""], [19, 7, 1, 1, 3.2, ""], [19, 8, 1, 1, 3.2, ""], [19, 9, 1, 4, 3.2, ""], [20, 2, 1, 5, 3.2, ""], [20, 7, 1, 1, 3.2, ""], [20, 8, 1, 1, 3.2, ""], [20, 9, 1, 4, 3.2, ""], [21, 0, 1, 13, 3.2, "3. 신청 동기"], [22, 0, 1, 13, 6.9, ""], [23, 0, 1, 13, 32.6, "상기와 같이 「사회보장급여의 이용,제공 및 수급권자 발굴에 관한 법률」\n제41조의 규정에 의거 대구중구지역사회보장협의체 실무협의체 위원으로 \n위촉됨을 동의합니다.\n2026년     월     일  \n                                             성 명 :                     (인)\n대구광역시중구지역사회보장협의체 위원장 귀하"], [24, 0, 1, 13, 29.3, "※ 개인정보 수집,이용 안내\n중구지역사회보장협의체 위원 위촉 및 위원회의 원활한 운영을 위하여 다음과 같이 개인정보를 수집,이용하며, 수집된 정보는 서비스 제공의 목적 외 용도로는 사용되지 않습니다.\n○ 개인정보 수집,이용 목적 : 중구지역사회보장협의체 운영 및 복지관련 시책 홍보 등\n○ 개인정보 수집,이용 기간 : 신청일로부터 본인의 취소 요청시 까지\n○ 수집되는 개인정보 항목 : 주소, 생년월일(주민등록번호), 경력, 휴대전화번호, e-mail\n○ 개인정보 수집에 거부할 수 있으며, 동의 거부시 지역사회보장협의체 위원 자격이 제한됩니다.\n 개인정보 수집에 관한 위 내용을 확인 하였으며 개인정보 수집, 이용에 동의합니다 □"]]}, "bun": {"w": [5.33, 2.66, 2.66, 2.96, 2.96, 7.4, 7.4, 7.1, 5.92, 22.49, 5.92, 5.92, 10.65, 10.65], "cells": [[0, 0, 1, 4, 8.3, "붙임 2"], [0, 4, 1, 10, 8.3, "중구지역사회보장협의체 분과위원 위촉 동의서"], [1, 0, 1, 14, 0.7, ""], [2, 0, 1, 10, 4.0, "1. 인적사항"], [2, 10, 1, 2, 4.0, "접수번호"], [2, 12, 1, 2, 4.0, " 대구 중구 2026 -"], [3, 0, 1, 3, 6.5, "성 명"], [3, 3, 1, 4, 6.5, ""], [3, 7, 1, 2, 6.5, "생년월일"], [3, 9, 1, 1, 6.5, ""], [3, 10, 1, 2, 5.4, "신청구분"], [3, 12, 1, 2, 6.5, " 실무분과 (사회적고립예방)"], [4, 0, 1, 5, 6.5, "계좌번호"], [4, 5, 1, 5, 6.5, ""], [4, 10, 1, 2, 5.4, "휴대전화"], [4, 12, 1, 2, 6.5, ""], [5, 0, 3, 1, 18.2, "소속\n기관\n·\n단체"], [5, 1, 1, 5, 5.3, "기관,단체명"], [5, 6, 1, 4, 5.3, ""], [5, 10, 1, 2, 5.3, "담당업무\n/직위"], [5, 12, 1, 2, 5.3, ""], [6, 1, 1, 5, 6.5, "주소"], [6, 6, 1, 4, 6.5, ""], [6, 10, 1, 2, 5.4, "전화번호"], [6, 12, 1, 2, 6.5, "053)"], [7, 1, 1, 5, 6.5, "E-mail"], [7, 6, 1, 2, 6.5, "기관□ 개인□"], [7, 8, 1, 2, 6.5, ""], [7, 10, 1, 2, 5.4, "팩스번호"], [7, 12, 1, 2, 6.5, "053)"], [8, 0, 1, 14, 5.4, "2. 신청 분야 및 주요경력사항"], [9, 0, 6, 5, 24.7, "구 분\n(해당부문√표시, 중복가능)"], [9, 5, 2, 2, 8.8, "사회보장영역"], [9, 7, 1, 2, 4.0, "지역돌봄 □"], [9, 9, 1, 2, 4.0, "보호안전 □"], [9, 11, 1, 3, 4.0, "  교육복지 □"], [10, 7, 1, 2, 4.8, "고용복지 □"], [10, 9, 1, 2, 4.8, "여가문화 □"], [10, 11, 1, 2, 4.8, "주거환경 □"], [10, 13, 1, 1, 4.8, "건강증진 □"], [11, 5, 4, 2, 16.0, "소속"], [11, 7, 1, 7, 4.0, "□ 사회보장관련 학식과 경험이 풍부한 자"], [12, 7, 1, 7, 4.0, "□ 사회보장관련 서비스 제공하는 공공기관, 법인, 단체"], [13, 7, 1, 7, 4.0, "□ 시민대표, 연구기관, 공익단체"], [14, 7, 1, 7, 4.0, "□ 고용, 주거, 교육, 여가문화, 환경, 생활체육, 기업체 관련 단체"], [15, 0, 4, 2, 16.0, "주요\n경력"], [15, 2, 1, 5, 4.0, "기 간"], [15, 7, 1, 2, 4.0, "직 장 명"], [15, 9, 1, 1, 4.0, "직 위"], [15, 10, 1, 4, 4.0, "담 당 업 무"], [16, 2, 1, 5, 4.0, ""], [16, 7, 1, 2, 4.0, ""], [16, 9, 1, 1, 4.0, ""], [16, 10, 1, 4, 4.0, ""], [17, 2, 1, 5, 4.0, ""], [17, 7, 1, 2, 4.0, ""], [17, 9, 1, 1, 4.0, ""], [17, 10, 1, 4, 4.0, ""], [18, 2, 1, 5, 4.0, ""], [18, 7, 1, 2, 4.0, ""], [18, 9, 1, 1, 4.0, ""], [18, 10, 1, 4, 4.0, ""], [19, 0, 1, 14, 4.0, "3. 신청 동기"], [20, 0, 1, 14, 7.6, ""], [21, 0, 1, 14, 33.0, " 상기와 같이 「사회보장급여법 시행규칙」제6조제5항에 의거\n 대구중구지역사회보장협의체 실무분과 위원으로 위촉됨을 동의합니다.\n2026년     월     일  \n                                             성 명 :                     (인)\n대구광역시중구지역사회보장협의체 위원장 귀하"], [22, 0, 1, 14, 27.3, "※ 개인정보 수집,이용 안내\n중구지역사회보장협의체 위원 위촉 및 위원회의 원활한 운영을 위하여 다음과 같이 개인정보를 수집, 이용하며, 수집된 정보는 서비스 제공의 목적 외 용도로는 사용되지 않습니다.\n○ 개인정보 수집,이용 목적 : 중구지역사회보장협의체 운영 및 복지관련 시책 홍보 등\n○ 개인정보 수집,이용 기간 : 신청일로부터 본인의 취소 요청시 까지\n○ 수집되는 개인정보 항목 : 주소, 생년월일(주민등록번호), 경력, 휴대전화번호, e-mail\n○ 개인정보 수집에 거부할 수 있으며, 동의 거부 시 지역사회보장협의체 위원 자격이 제한됩니다.\n 개인정보 수집에 관한 위 내용을 확인 하였으며 개인정보 수집, 이용에 동의합니다 □"]]}};
 var CONSENT_KEY = { '대표협의체': 'rep', '실무협의체': 'sil', '실무분과': 'bun' };
