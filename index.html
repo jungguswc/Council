@@ -138,8 +138,8 @@
 <div id="toast"></div>
 <div id="loading">처리 중입니다...</div>
 
-<script src="logic.js?v=20261130c"></script>
-<script src="config.js?v=20261130c"></script>
+<script src="logic.js?v=20261201a"></script>
+<script src="config.js?v=20261201a"></script>
 
 <script>
 var S = { db:null, today:'', user:'', canEdit:false, view:'home',
@@ -673,6 +673,88 @@ function certRender(m, d, no, date, birth, preview) {
   document.getElementById('print').style.display = 'block';
 }
 // ---------- 교육 수료증 ----------
+// ---------- 교육 수료증: 명단 파일 첨부 ----------
+function formTraineeFile() {
+  if (!needEdit()) return;
+  S.tfile = null;
+  openModal('<h3>명단 파일로 수료자 추가</h3><div class="muted">엑셀(.xlsx, .xls) 또는 CSV 파일에서 성명·소속·직위 칸을 읽습니다. 첫 줄 제목은 \'성명(또는 이름)\', \'소속(또는 기관)\', \'직위(또는 직책)\'이면 되고, 순서는 상관없습니다. 위원 명단에 있는 분은 자동으로 위원과 연결됩니다.</div>' +
+    '<div class="bar" style="margin-top:10px"><button class="b" onclick="trainTemplate()">양식 내려받기</button><label class="f">엑셀 파일 선택<input type="file" accept=".xlsx,.xls,.csv" onchange="trainFileRead(this.files[0])"></label></div>' +
+    '<div id="tf_prev" style="margin-top:10px"></div>' +
+    '<div class="actions"><span class="muted" id="tf_n" style="margin-right:auto"></span><button class="b" onclick="closeModal()">취소</button><button class="b p" id="tf_go" onclick="trainFileSave()" disabled>추가</button></div>');
+}
+function trainTemplate() {
+  var ws = XLSX.utils.aoa_to_sheet([['성명', '소속', '직위'], ['홍길동', '(예시)가상복지관', '사회복지사']]);
+  ws['!cols'] = [12, 28, 14].map(function (w) { return { wch: w }; });
+  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '수료자'); XLSX.writeFile(wb, '수료자 명단 양식.xlsx');
+}
+function trainFileRead(file) {
+  if (!file) return;
+  if (typeof XLSX === 'undefined') return alertMsg('엑셀 읽기 도구를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.');
+  var rd = new FileReader();
+  rd.onload = function (e) {
+    var wb = XLSX.read(e.target.result, { type: 'array' });
+    var rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false }).map(function (r) { return r.map(function (c) { return String(c).trim(); }); }).filter(function (r) { return r.join(''); });
+    var hi = -1, col = {};
+    for (var i = 0; i < Math.min(rows.length, 10) && hi < 0; i++) {
+      var r = rows[i].map(function (c) { return c.replace(/\s/g, ''); }), c = {};
+      r.forEach(function (h, j) { if (c.name === undefined && /^(성명|이름|수료자|참석자|성함)/.test(h)) c.name = j; else if (c.agency === undefined && /(소속|기관|단체)/.test(h)) c.agency = j; else if (c.position === undefined && /(직위|직책|직급)/.test(h)) c.position = j; });
+      if (c.name !== undefined) { hi = i; col = c; }
+    }
+    if (hi < 0) { col = { name: 0, agency: 1, position: 2 }; }
+    var body = rows.slice(hi + 1), have = trainees(S.tid), list = [];
+    body.forEach(function (r) {
+      var nm = (r[col.name] || '').replace(/\s+/g, ''); if (!nm || /^[0-9]+$/.test(nm)) return;
+      var ag = col.agency !== undefined ? r[col.agency] || '' : '', ps = col.position !== undefined ? r[col.position] || '' : '';
+      var cands = S.db.members.filter(function (m) { return nameKey(m.name) === nm; });
+      if (cands.length > 1 && ag) { var k = cands.filter(function (m) { return nameKey(m.agency) && (nameKey(m.agency).indexOf(nameKey(ag)) >= 0 || nameKey(ag).indexOf(nameKey(m.agency)) >= 0); }); if (k.length) cands = k; }
+      var o = { name: nm, agency: ag, position: ps, cands: cands, mid: cands.length === 1 ? cands[0].id : (cands.length ? '' : '') };
+      o.dup = have.some(function (h) { return (o.mid && h.memberId === o.mid) || (nameKey(h.name) === nm && nameKey(h.agency) === nameKey(ag)); }) || list.some(function (x) { return x.name === nm && nameKey(x.agency) === nameKey(ag); });
+      list.push(o);
+    });
+    S.tfile = list; trainFilePreview();
+  };
+  rd.readAsArrayBuffer(file);
+}
+function trainFilePreview() {
+  var list = S.tfile || [];
+  if (!list.length) { document.getElementById('tf_prev').innerHTML = '<div class="muted">읽은 이름이 없습니다. 첫 줄 제목에 \'성명\' 칸이 있는지 확인해 주세요.</div>'; return; }
+  document.getElementById('tf_prev').innerHTML = '<div class="scroll" style="max-height:48vh;overflow:auto"><table class="t"><tr><th style="width:34px"></th><th>성명</th><th>파일의 소속</th><th>직위</th><th>위원 연결</th></tr>' + list.map(function (o, i) {
+    var link = o.cands.length ? '<select onchange="S.tfile[' + i + '].mid=this.value">' + opts(o.cands.map(function (m) { return [m.id, '위원: ' + m.name + ' (' + m.agency + ')']; }), o.mid, o.cands.length > 1 ? '동명이인 · 골라 주세요 (안 고르면 위원 아님)' : '위원 아님으로 추가') + '</select>' : '<span class="muted">위원 아님</span>';
+    return '<tr' + (o.dup ? ' style="color:#999"' : '') + '><td><input type="checkbox" data-i="' + i + '"' + (o.dup ? ' disabled' : ' checked') + ' onchange="trainFileCount()"></td><td class="nm"><b>' + esc(o.name) + '</b>' + (o.dup ? ' (이미 있음)' : '') + '</td><td>' + esc(o.agency) + '</td><td>' + esc(o.position) + '</td><td>' + link + '</td></tr>'; }).join('') + '</table></div>';
+  trainFileCount();
+}
+function trainFileCount() {
+  var n = document.querySelectorAll('#tf_prev input[type=checkbox]:checked').length, list = S.tfile || [];
+  var mem = 0; document.querySelectorAll('#tf_prev input[type=checkbox]:checked').forEach(function (e) { if (list[+e.getAttribute('data-i')].mid) mem++; });
+  document.getElementById('tf_n').textContent = n + '명 선택 (위원 ' + mem + '명 · 위원 아님 ' + (n - mem) + '명)' + (list.some(function (o) { return o.dup; }) ? ' · 이미 있는 분은 뺐습니다' : '');
+  var g = document.getElementById('tf_go'); g.disabled = !n; g.textContent = n + '명 추가';
+}
+function trainFileSave() {
+  var ids = [], others = [], list = S.tfile || [];
+  document.querySelectorAll('#tf_prev input[type=checkbox]:checked').forEach(function (e) {
+    var o = list[+e.getAttribute('data-i')];
+    if (o.mid) ids.push(o.mid); else others.push({ name: o.name, agency: o.agency, position: o.position });
+  });
+  if (!ids.length && !others.length) return toast('추가할 분을 골라 주세요.');
+  op('addTrainees', { trainingId: S.tid, memberIds: ids, others: others });
+}
+
+// ---------- 교육 수료증: 발급 확인 ----------
+function trainLookup() {
+  var q = v('tl_q'), el = document.getElementById('tl_res'); if (!el) return;
+  if (!q) { el.innerHTML = ''; return; }
+  var digits = q.replace(/[^0-9]/g, ''), byNo = /[0-9]{4}\D*[0-9]{1,3}/.test(q) || /^[0-9-]+$/.test(q);
+  var rs = (S.db.trainees || []).filter(function (r) {
+    if (!r.no) return false;
+    if (byNo) { var nd = r.year + ('00' + r.seq).slice(-3); return nd === digits || (digits.length <= 3 && +digits === +r.seq) || r.no.replace(/[^0-9]/g, '') === digits; }
+    return nameHit(r.name, q);
+  }).sort(function (a, b) { return a.year === b.year ? (+a.seq) - (+b.seq) : (a.year < b.year ? 1 : -1); });
+  el.innerHTML = rs.length ? '<div class="scroll" style="margin-top:8px"><table class="t"><tr><th>발급번호</th><th>성명</th><th>소속</th><th>교육명</th><th>교육기간</th><th>발급일</th><th></th></tr>' + rs.map(function (r) {
+    var t = L_find(S.db.trainings || [], r.trainingId) || {};
+    return '<tr><td class="nm"><b>' + esc(r.no) + '</b></td><td class="nm">' + esc(r.name) + '</td><td>' + esc([r.agency, r.position].filter(Boolean).join(' ')) + '</td><td>' + esc(t.name) + '</td><td class="nm">' + (t.dateFrom ? trainPeriod(t) : '') + '</td><td class="nm">' + fmt(r.issueDate) + '</td>' +
+      '<td class="nm"><button class="b s" onclick="trainRender(L_find(S.db.trainings,\'' + r.trainingId + '\'),[L_find(S.db.trainees,\'' + r.id + '\')])">수료증 보기</button> <button class="b s" onclick="S.tid=\'' + r.trainingId + '\';render()">교육 보기</button></td></tr>'; }).join('') + '</table></div>'
+    : '<div class="readonly-note" style="margin-top:8px">발급 기록이 없습니다. 번호나 이름을 다시 확인해 주세요.</div>';
+}
 var TRAIN_HOST = '대구광역시 중구지역사회보장협의체';
 var TRAIN_SIGNER = '대구광역시 중구지역사회보장협의체 위원장';
 function trainList() { return (S.db.trainings || []).slice().sort(function (a, b) { return a.dateFrom < b.dateFrom ? 1 : (a.dateFrom > b.dateFrom ? -1 : 0); }); }
@@ -680,6 +762,7 @@ function trainees(tid) { return (S.db.trainees || []).filter(function (r) { retu
 function trainPeriod(t) { return fmt(t.dateFrom) + (t.dateTo && t.dateTo !== t.dateFrom ? ' ~ ' + fmt(t.dateTo) : ''); }
 function trainHours(t) { var h = String(t.hours || '').trim(); return h && /^[0-9.]+$/.test(h) ? h + '시간' : h; }
 function vTrainings() {
+  if (S.tlq && !S.tid) setTimeout(trainLookup, 0);
   var t = S.tid ? L_find(S.db.trainings || [], S.tid) : null;
   if (t) return vTraining(t);
   var list = trainList();
@@ -687,7 +770,8 @@ function vTrainings() {
     '<div class="muted" style="margin:6px 0 10px">생명존중지킴이 교육, 모니터링 교육처럼 협의체가 진행한 교육을 등록하고 수료자에게 수료증을 발급합니다.</div>' +
     (list.length ? '<div class="scroll"><table class="t"><tr><th>교육기간</th><th>교육명</th><th>시간</th><th>주관</th><th>수료자</th><th>발급</th></tr>' + list.map(function (x) {
       var rs = trainees(x.id), n = rs.filter(function (r) { return r.no; }).length;
-      return '<tr><td class="nm">' + trainPeriod(x) + '</td><td><a href="#" onclick="S.tid=\'' + x.id + '\';render();return false"><b>' + esc(x.name) + '</b></a></td><td class="nm">' + esc(trainHours(x)) + '</td><td>' + esc(x.host || TRAIN_HOST) + '</td><td>' + rs.length + '명</td><td>' + n + '명</td></tr>'; }).join('') + '</table></div>' : '<div class="muted">등록된 교육이 없습니다.</div>') + '</div>';
+      return '<tr><td class="nm">' + trainPeriod(x) + '</td><td><a href="#" onclick="S.tid=\'' + x.id + '\';render();return false"><b>' + esc(x.name) + '</b></a></td><td class="nm">' + esc(trainHours(x)) + '</td><td>' + esc(x.host || TRAIN_HOST) + '</td><td>' + rs.length + '명</td><td>' + n + '명</td></tr>'; }).join('') + '</table></div>' : '<div class="muted">등록된 교육이 없습니다.</div>') + '</div>' +
+    '<div class="card"><h2>수료증 확인</h2><div class="muted">발급번호(예: 2026-001) 또는 성명을 넣으면 발급 기록을 찾고, 수료증을 다시 볼 수 있습니다.</div><div class="bar" style="margin-top:8px"><label class="f">발급번호 또는 성명<input id="tl_q" value="' + esc(S.tlq || '') + '" oninput="S.tlq=this.value;trainLookup()" placeholder="예: 2026-001 또는 홍길동" style="width:260px"></label></div><div id="tl_res"></div></div>';
 }
 function vTraining(t) {
   var rs = trainees(t.id), issued = rs.filter(function (r) { return r.no; }).length;
@@ -698,7 +782,7 @@ function vTraining(t) {
     (t.content ? '<tr><th>교육내용</th><td colspan="3">' + esc(t.content) + '</td></tr>' : '') + '<tr><th>수료증 명의</th><td colspan="3" style="white-space:pre-line">' + esc(t.signer || TRAIN_SIGNER) + '</td></tr>' +
     (t.memo ? '<tr><th>비고</th><td colspan="3">' + esc(t.memo) + '</td></tr>' : '') + '</table></div>';
   h += '<div class="card"><div class="bar"><h2 style="margin:0">수료자 ' + rs.length + '명 <span class="muted" style="font-weight:normal">· 발급 ' + issued + '명</span></h2><span class="sp"></span>' +
-    (S.canEdit ? '<button class="b" onclick="formTraineePick()">+ 위원에서 추가</button><button class="b" onclick="formTraineeOther()">+ 직접 입력 (위원 아닌 분)</button>' : '') + '</div>';
+    (S.canEdit ? '<button class="b" onclick="formTraineeFile()">명단 파일로 추가</button><button class="b" onclick="formTraineePick()">+ 위원에서 추가</button><button class="b" onclick="formTraineeOther()">+ 직접 입력 (위원 아닌 분)</button>' : '') + '</div>';
   if (!rs.length) return h + '<div class="muted" style="margin-top:8px">아직 수료자가 없습니다. 위 버튼으로 추가해 주세요.</div></div>';
   h += '<div class="scroll" style="margin-top:8px"><table class="t"><tr><th style="width:34px"><input type="checkbox" checked onchange="document.querySelectorAll(\'#tr_rows input[type=checkbox]\').forEach(function(e){e.checked=this.checked}.bind(this))"></th><th>성명</th><th>소속</th><th>직위</th><th>구분</th><th>발급번호</th><th>발급일</th><th></th></tr><tbody id="tr_rows">' + rs.map(function (r) {
     return '<tr><td><input type="checkbox" value="' + r.id + '" checked></td><td class="nm"><b>' + esc(r.name) + '</b></td><td>' + esc(r.agency) + '</td><td>' + esc(r.position) + '</td><td>' + (r.memberId ? '위원' : '<span class="muted">위원 아님</span>') + '</td><td class="nm">' + (r.no ? esc(r.no) : '<span class="muted">미발급</span>') + '</td><td class="nm">' + fmt(r.issueDate) + '</td><td class="nm">' +
