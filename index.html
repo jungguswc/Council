@@ -113,6 +113,14 @@
   .cs .disq { border:1.5px solid #000; margin-top:6mm; font-size:8.5pt; line-height:1.45; }
   .cs .disq .h { text-align:center; font-weight:bold; font-size:12pt; padding:2mm; border-bottom:1px solid #000; background:#ececec; }
   .cs .disq .b { padding:3mm 4mm; white-space:pre-wrap; }
+  body.nodl [onclick^="formPhones"], body.nodl [onclick^="printView"], body.nodl [onclick^="download("], body.nodl [onclick^="xlsx"],
+  body.nodl [onclick^="trainPrint"], body.nodl [onclick^="trainXlsx"], body.nodl [onclick^="trainRender"], body.nodl [onclick^="window.print"] { display:none !important; }
+  body.nodl { -webkit-user-select:none; user-select:none; }
+  body.nodl input, body.nodl textarea { -webkit-user-select:text; user-select:text; }
+  @media print {
+    body.nodl > * { display:none !important; }
+    body.nodl::before { content:'열람 전용 계정은 인쇄할 수 없습니다.'; display:block; font-size:16pt; padding:20mm; }
+  }
   @media print {
     body > *:not(#print) { display:none !important; }
     body { background:#fff !important; }
@@ -138,8 +146,8 @@
 <div id="toast"></div>
 <div id="loading">처리 중입니다...</div>
 
-<script src="logic.js?v=20261201a"></script>
-<script src="config.js?v=20261201a"></script>
+<script src="logic.js?v=20261201b"></script>
+<script src="config.js?v=20261201b"></script>
 
 <script>
 var S = { db:null, today:'', user:'', canEdit:false, view:'home',
@@ -184,15 +192,17 @@ function member(id) { return L_find(S.db.members, id) || {}; }
 function curAppts(mid, date) { return S.db.appts.filter(function (a) { return a.memberId === mid && L_activeOn(a, date || S.today); }); }
 function nameKey(v) { return String(v || '').replace(/\s+/g, ''); }
 function nameHit(name, q) { q = nameKey(q); return !q || nameKey(name).indexOf(q) >= 0; }
+var ROLE_NAMES = { admin: '관리자', viewer: '조회 전용', reader: '열람 전용' };
+function noDl() { if (S.canDl === false) { alertMsg('열람 전용 계정은 화면으로 보기만 할 수 있습니다. 엑셀·PDF 내려받기와 인쇄는 담당자에게 요청해 주세요.'); return true; } return false; }
 function needEdit() { if (!S.canEdit) { alertMsg('조회 전용 권한입니다. 변경은 관리자만 할 수 있습니다.'); return false; } return true; }
 function openModal(h) { document.getElementById('mbox').innerHTML = h; document.getElementById('modal').style.display = 'flex'; window.scrollTo(0,0); }
 function closeModal() { document.getElementById('modal').style.display = 'none'; }
 
 // ---------- 로그인 ----------
 function loadData() {
-  call('getData', [], function (res) { var o = JSON.parse(res); S.db = o.db; S.today = o.today; S.user = o.user; S.canEdit = o.canEdit; if (!S.f.date) S.f.date = o.today; render(); if (S.mustChange) formPassword(true); });
+  call('getData', [], function (res) { var o = JSON.parse(res); S.db = o.db; S.today = o.today; S.user = o.user; S.canEdit = o.canEdit; S.role = o.role || (o.canEdit ? 'admin' : 'viewer'); S.canDl = o.canDownload !== false; document.body.classList.toggle('nodl', !S.canDl); if (!S.f.date) S.f.date = o.today; render(); if (S.mustChange) formPassword(true); });
 }
-function logoutLocal() { S.token = ''; S.db = null; try { sessionStorage.removeItem('rosterToken'); } catch (e) {} }
+function logoutLocal() { document.body.classList.remove('nodl'); S.token = ''; S.db = null; try { sessionStorage.removeItem('rosterToken'); } catch (e) {} }
 function logout() { var t = S.token; call('logout', [], function () {}, true); logoutLocal(); showLogin('로그아웃했습니다.'); }
 function showLogin(msg) {
   document.getElementById('nav').innerHTML = ''; document.getElementById('who').textContent = ''; document.getElementById('role').textContent = '';
@@ -220,25 +230,43 @@ function savePassword() {
 }
 function loadUsers() {
   call('listUsers', [], function (res) {
-    var list = JSON.parse(res), el = document.getElementById('users'); if (!el) return;
-    el.innerHTML = '<table class="t"><tr><th>아이디</th><th>이름</th><th>권한</th><th></th></tr>' + list.map(function (u) {
-      return '<tr><td>' + esc(u.id) + '</td><td>' + esc(u.name) + '</td><td>' + (u.role === 'admin' ? '관리자' : '조회 전용') + '</td><td><button class="b s" onclick="formUser(\'' + esc(u.id) + '\',\'' + esc(u.name) + '\',\'' + u.role + '\')">비밀번호 재설정</button> ' + (u.id === S.myId ? '<span class="muted">(나)</span>' : '<button class="b s d" onclick="if(confirm(\'' + esc(u.id) + ' 계정을 지울까요?\'))call(\'deleteUser\',[\'' + esc(u.id) + '\'],function(m){toast(m);loadUsers()})">삭제</button>') + '</td></tr>';
+    var list = JSON.parse(res), el = document.getElementById('users'); if (!el) return; S.users = list;
+    el.innerHTML = '<table class="t"><tr><th>아이디</th><th>이름</th><th>권한</th><th>사용 기간</th><th>상태</th><th></th></tr>' + list.map(function (u, i) {
+      var expired = u.until && S.today > u.until, st = u.off ? '<span class="tag st-기타">중지</span>' : (expired ? '<span class="tag st-기타">기간 끝남</span>' : '<span class="tag st-재직">사용 중</span>');
+      return '<tr><td>' + esc(u.id) + '</td><td>' + esc(u.name) + '</td><td>' + (ROLE_NAMES[u.role] || u.role) + (u.role === 'reader' ? '<br><span class="muted">' + (u.showContact ? '연락처 보임' : '연락처 숨김') + '</span>' : '') + '</td><td class="nm">' + (u.until ? '~ ' + fmt(u.until) : '<span class="muted">제한 없음</span>') + '</td><td>' + st + '</td><td class="nm"><button class="b s" onclick="formUser(' + i + ')">수정·비밀번호</button> ' + (u.id === S.myId ? '<span class="muted">(나)</span>' : '<button class="b s d" onclick="if(confirm(\'' + esc(u.id) + ' 계정을 지울까요?\'))call(\'deleteUser\',[\'' + esc(u.id) + '\'],function(m){toast(m);loadUsers()})">삭제</button>') + '</td></tr>';
     }).join('') + '</table>';
   }, true);
 }
-function formUser(id, name, role) {
-  openModal('<h3>' + (id ? '비밀번호 재설정' : (role === 'admin' ? '관리자 계정 만들기' : '조회 계정 만들기 (결재권자용)')) + '</h3><div class="form"><label class="f">아이디 (영문·숫자)<input id="u_id" value="' + esc(id || '') + '"' + (id ? ' readonly' : '') + '></label><label class="f">이름<input id="u_name" value="' + esc(name || '') + '" placeholder="예: 복지정책과장"></label>' +
-    '<label class="f">권한<select id="u_role">' + opts([['viewer', '조회 전용'], ['admin', '관리자']], role || 'viewer') + '</select></label><label class="f">' + (id ? '새 ' : '') + '임시 비밀번호 (8자 이상)<input id="u_pw"></label></div>' +
-    '<div class="muted">임시 비밀번호를 직접 전달해 주세요. 처음 로그인하면 바꾸라는 안내가 나옵니다. 아이디는 바꿀 수 없으니, 바꾸려면 새 관리자 계정을 만들어 그 계정으로 로그인한 뒤 예전 계정을 지우세요.</div><div class="actions"><button class="b" onclick="closeModal()">취소</button><button class="b p" onclick="call(\'saveUser\',[{id:v(\'u_id\'),name:v(\'u_name\'),role:v(\'u_role\'),password:v(\'u_pw\')}],function(m){toast(m);closeModal();loadUsers()})">저장</button></div>');
+function formUser(i, role) {
+  var u = typeof i === 'number' ? S.users[i] : { id: '', name: '', role: role || 'viewer', until: '', off: false, showContact: true }, isNew = !u.id, me = u.id === S.myId;
+  openModal('<h3>' + (isNew ? ({ admin: '관리자 계정 만들기', viewer: '조회 계정 만들기 (결재권자용)', reader: '열람 계정 만들기 (위원장용)' }[u.role]) : '계정 수정: ' + esc(u.id)) + '</h3><div class="form"><label class="f">아이디 (영문·숫자)<input id="u_id" value="' + esc(u.id) + '"' + (isNew ? '' : ' readonly') + ' placeholder="예: chair2027"></label><label class="f">이름<input id="u_name" value="' + esc(u.name) + '" placeholder="예: 실무위원장 홍길동"></label>' +
+    '<label class="f">권한<select id="u_role" onchange="userRoleNote()"' + (me ? ' disabled' : '') + '>' + opts([['reader', '열람 전용 (보기만)'], ['viewer', '조회 전용 (출력 가능)'], ['admin', '관리자']], u.role) + '</select></label>' +
+    '<label class="f">' + (isNew ? '' : '새 ') + '임시 비밀번호 (8자 이상)' + (isNew ? '' : ' <span class="muted">바꿀 때만</span>') + '<input id="u_pw"></label>' +
+    (me ? '' : '<label class="f">사용 기간 (이 날까지) <span class="muted">비우면 제한 없음</span><input type="date" id="u_until" value="' + esc(u.until || '') + '"></label>') +
+    '<label class="f" id="u_sc_w">연락처<span><label style="font-weight:normal"><input type="checkbox" id="u_sc"' + (u.showContact ? ' checked' : '') + '> 휴대폰·이메일·주소를 보여 줌</label></span></label>' +
+    (me || isNew ? '' : '<label class="f">사용 중지<span><label style="font-weight:normal"><input type="checkbox" id="u_off"' + (u.off ? ' checked' : '') + '> 이 계정으로 로그인하지 못하게 함</label></span></label>') + '</div>' +
+    '<div class="muted" id="u_note"></div><div class="muted" style="margin-top:6px">임시 비밀번호는 직접 전달해 주세요. 처음 로그인하면 바꾸라는 안내가 나옵니다. 사용 기간이 지나거나 사용 중지하면 로그인 중이어도 바로 막힙니다.</div>' +
+    '<div class="actions"><button class="b" onclick="closeModal()">취소</button><button class="b p" onclick="saveUserForm()">저장</button></div>');
+  if (isNew && u.role === 'reader') { var e = document.getElementById('u_until'); if (e) e.value = '2027-11-13'; }
+  userRoleNote();
+}
+function userRoleNote() {
+  var r = v('u_role'), w = document.getElementById('u_sc_w'); if (w) w.style.display = r === 'reader' ? '' : 'none';
+  document.getElementById('u_note').textContent = { reader: '열람 전용: 명단·이력·표창·수료증을 화면으로만 봅니다. 엑셀·PDF 내려받기, 인쇄, 문자용 번호 모으기 버튼이 보이지 않고 회의수당 계좌도 보이지 않습니다.', viewer: '조회 전용: 화면으로 보고, 출력·엑셀 내려받기까지 할 수 있습니다. 회의수당 계좌는 보이지 않습니다.', admin: '관리자: 모든 등록·수정·삭제와 계정 관리를 할 수 있습니다.' }[r] || '';
+}
+function saveUserForm() {
+  var x = { id: v('u_id'), name: v('u_name'), role: v('u_role'), password: v('u_pw') }, un = document.getElementById('u_until'), off = document.getElementById('u_off');
+  if (un) x.until = un.value; if (off) x.off = off.checked; if (x.role === 'reader') x.showContact = document.getElementById('u_sc').checked;
+  call('saveUser', [x], function (m) { toast(m); closeModal(); loadUsers(); });
 }
 
 // ---------- 화면 ----------
 function render() {
   document.getElementById('who').textContent = S.user || '';
-  document.getElementById('role').textContent = S.canEdit ? '관리자' : '조회 전용';
+  document.getElementById('role').textContent = ROLE_NAMES[S.role] || (S.canEdit ? '관리자' : '조회 전용');
   document.getElementById('nav').innerHTML = VIEWS.filter(function (x) { return S.canEdit || x[0] !== 'import'; })
     .map(function (x) { return '<button class="' + (S.view === x[0] ? 'on' : '') + '" onclick="go(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('');
-  var h = S.canEdit ? '' : '<div class="readonly-note">조회 전용으로 열려 있습니다. 명단 조회와 출력만 할 수 있습니다.</div>';
+  var h = S.canEdit ? '' : '<div class="readonly-note">' + (S.canDl ? '조회 전용으로 열려 있습니다. 명단 조회와 출력만 할 수 있습니다.' : '열람 전용으로 열려 있습니다. 화면으로 보기만 할 수 있고, 내려받기와 인쇄는 할 수 없습니다.') + '</div>';
   h += ({ home:vHome, roster:vRoster, members:vMembers, awards:vAwards, trainings:vTrainings, history:vHistory, import:vImport, settings:vSettings }[S.view])();
   document.getElementById('main').innerHTML = h;
 }
@@ -276,7 +304,7 @@ function vRoster() {
     '<label class="f">성명 검색<input placeholder="이름만 입력" value="' + esc(f.q) + '" oninput="S.f.q=this.value;renderRosterTable()"></label>' +
     '<span class="sp"></span>' +
     (S.canEdit ? '<button class="b p" onclick="formAppoint()">+ 위원 위촉</button>' : '') + '</div>' +
-    '<div class="bar"><label><input type="checkbox" ' + (f.hideContact ? 'checked' : '') + ' onchange="S.f.hideContact=this.checked"> 출력할 때 연락처 빼기</label><span class="sp"></span>' +
+    '<div class="bar">' + (S.canDl ? '<label><input type="checkbox" ' + (f.hideContact ? 'checked' : '') + ' onchange="S.f.hideContact=this.checked"> 출력할 때 연락처 빼기</label>' : '') + '<span class="sp"></span>' +
     '<button class="b p" onclick="formPhones()">문자용 번호 모으기</button><button class="b" onclick="printView()">한글 양식으로 보기·인쇄</button><button class="b" onclick="download(\'xlsx\')">엑셀 내려받기</button><button class="b" onclick="download(\'pdf\')">PDF 내려받기</button>' + (S.canEdit ? '<button class="b" onclick="formConsentBulk()">위촉동의서 출력</button><button class="b" onclick="xlsxAccounts()">회의수당 계좌 목록</button>' : '') + '</div>' +
     '<div id="rt"></div></div>';
   setTimeout(renderRosterTable, 0);
@@ -427,7 +455,7 @@ function vSettings() {
   h += '</div><div class="card"><h2>표창 종류</h2><div class="bar">' + S.db.awardTypes.map(function (t) { return '<span class="tag st-기타" style="font-size:14px;padding:4px 9px">' + esc(t.name) + '</span>'; }).join('') +
     (S.canEdit ? '<input id="nat" placeholder="예: 대구광역시의회의장상" style="width:200px"><button class="b s" onclick="op(\'addAwardType\',{name:v(\'nat\')})">추가</button>' : '') + '</div></div>';
   h += '<div class="card"><h2>임기만료 알림</h2><div class="bar">임기 종료일 <input type="number" min="7" max="365" value="' + S.expireDays + '" style="width:80px" onchange="S.expireDays=+this.value||60;try{localStorage.setItem(\'expireDays\',S.expireDays)}catch(e){}"> 일 전부터 처음 화면에 알립니다.</div></div>';
-  if (S.canEdit) { h += '<div class="card"><h2>로그인 계정 (결재권자 공유)</h2><div class="muted" style="margin-bottom:8px">조회 전용 계정은 명단 조회·출력만 할 수 있고 회의수당 계좌는 보이지 않습니다.</div><div id="users" class="scroll">불러오는 중...</div><div class="actions"><button class="b" onclick="formUser(\'\',\'\',\'admin\')">+ 관리자 계정 만들기</button><button class="b p" onclick="formUser()">+ 조회 계정 만들기</button></div></div>'; setTimeout(loadUsers, 0); }
+  if (S.canEdit) { h += '<div class="card"><h2>로그인 계정 (결재권자 공유)</h2><div class="muted" style="margin-bottom:8px">조회 전용 계정은 명단 조회·출력·내려받기를 할 수 있고, 열람 전용 계정은 화면으로 보기만 합니다. 두 계정 모두 회의수당 계좌는 보이지 않습니다. 임기가 끝나는 분은 사용 기간을 넣어 두면 그날이 지나면 자동으로 막힙니다.</div><div id="users" class="scroll">불러오는 중...</div><div class="actions"><button class="b" onclick="formUser(null,\'admin\')">+ 관리자 계정 만들기</button><button class="b" onclick="formUser(null,\'viewer\')">+ 조회 계정 만들기 (결재권자)</button><button class="b p" onclick="formUser(null,\'reader\')">+ 열람 계정 만들기 (위원장)</button></div></div>'; setTimeout(loadUsers, 0); }
   return h;
 }
 
@@ -475,7 +503,7 @@ function phoneRows() {
   }); });
   return out;
 }
-function formPhones() {
+function formPhones() { if (noDl()) return;
   var f = S.f, rows = phoneRows();
   S.ph = { rows: rows, sep: S.ph ? S.ph.sep : 'nl' };
   var title = f.q ? '"' + f.q.trim() + '" 검색 결과' : (f.orgName || (f.orgType + (orgNames(f.orgType).length > 1 ? ' 전체' : '')));
@@ -876,7 +904,7 @@ function formEditTrainee(id) {
     '<div class="actions"><button class="b" onclick="closeModal()">취소</button><button class="b p" onclick="op(\'editTrainee\',{id:\'' + id + '\',name:v(\'e_name\'),agency:v(\'e_agency\'),position:v(\'e_position\')})">저장</button></div>');
 }
 function trainChecked() { var ids = []; document.querySelectorAll('#tr_rows input:checked').forEach(function (e) { ids.push(e.value); }); return ids; }
-function trainPrint(preview) {
+function trainPrint(preview) { if (noDl()) return;
   var t = L_find(S.db.trainings, S.tid), ids = trainChecked();
   if (!ids.length) return toast('출력할 분을 골라 주세요.');
   var date = v('tr_date') || S.today;
@@ -888,7 +916,7 @@ function trainPrint(preview) {
     trainRender(L_find(S.db.trainings, t.id), ids.map(function (id) { return L_find(S.db.trainees, id); }));
   });
 }
-function trainRender(t, rows, date, preview) {
+function trainRender(t, rows, date, preview) { if (noDl()) return;
   var seal = certSeal() || S.sealMem || '', host = t.host || TRAIN_HOST;
   var signer = (t.signer || TRAIN_SIGNER).split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
   document.getElementById('pages').innerHTML = rows.map(function (r) {
@@ -904,7 +932,7 @@ function trainRender(t, rows, date, preview) {
   }).join('');
   document.getElementById('print').style.display = 'block';
 }
-function trainXlsx() {
+function trainXlsx() { if (noDl()) return;
   var t = L_find(S.db.trainings, S.tid), rs = trainees(S.tid);
   var ws = XLSX.utils.aoa_to_sheet([['교육명', t.name], ['교육기간', trainPeriod(t)], ['교육시간', trainHours(t)], ['주관', t.host || TRAIN_HOST], ['장소', t.place || ''], [], ['연번', '성명', '소속', '직위', '구분', '발급번호', '발급일']].concat(rs.map(function (r, i) { return [i + 1, r.name, r.agency, r.position, r.memberId ? '위원' : '위원 아님', r.no, fmt(r.issueDate)]; })));
   ws['!cols'] = [8, 10, 26, 12, 10, 26, 12].map(function (w) { return { wch: w }; });
@@ -1061,7 +1089,7 @@ function formCancelAward(wid) {
 
 // ---------- 출력 ----------
 function spec() { return L_printSections(S.db, S.f.orgType, S.f.orgName, S.f.date || S.today, { councilName: COUNCIL, hideContact: S.f.hideContact }); }
-function printView() {
+function printView() { if (noDl()) return;
   var sp = spec();
   if (!sp.sections.length) return alertMsg('출력할 명단이 없습니다.');
   document.getElementById('pages').innerHTML = sp.sections.map(function (s) {
@@ -1076,7 +1104,7 @@ function saveB64(b64, name, mime) {
   var bin = atob(b64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([arr], { type: mime })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
-function download(fmtType) {
+function download(fmtType) { if (noDl()) return;
   var sp = spec(); if (!sp.sections.length) return alertMsg('출력할 명단이 없습니다.');
   if (window.PREVIEW) { if (fmtType === 'pdf') return printView(); return xlsxLocal(sp); }
   call('exportFile', [JSON.stringify(sp), fmtType], function (b64) {
@@ -1088,14 +1116,14 @@ function xlsxLocal(sp) {
   sp.sections.forEach(function (s) { var ws = XLSX.utils.aoa_to_sheet([[s.title], [s.subtitle], ['(' + fmt(sp.baseDate) + '. 기준)'], sp.header].concat(s.rows)); ws['!cols'] = sp.widths.map(function (w) { return { wch: Math.round(w / 7) }; }); XLSX.utils.book_append_sheet(wb, ws, s.orgName.slice(0, 30)); });
   XLSX.writeFile(wb, fileName('xlsx'));
 }
-function xlsxAwards() {
+function xlsxAwards() { if (noDl()) return;
   var rows = awardRows();
   var ws = XLSX.utils.aoa_to_sheet([['연도', '수상일', '수여행사', '표창명', '훈격', '성명', '소속', '직위', '위원 여부', '당시 소속 협의체', '공적', '비고']].concat(rows.map(function (w) { var p = L_awardPerson(S.db, w); return [w.year, w.date, w.event, w.awardName, w.awardType, p.name, p.agency, p.position, p.isMember ? '위원' : '위원 아님', w.orgAtTime, w.title, w.memo]; })));
   ws['!cols'] = [6, 11, 14, 16, 12, 8, 22, 10, 9, 16, 22, 10].map(function (w) { return { wch: w }; });
   var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '유공표창'); XLSX.writeFile(wb, '유공표창 이력' + (S.af.year ? '_' + S.af.year : '') + (S.af.event ? '_' + S.af.event : '') + '.xlsx');
 }
 
-function xlsxHistory() {
+function xlsxHistory() { if (noDl()) return;
   var ws = XLSX.utils.aoa_to_sheet([['변동일', '구분', '성명', '이전', '이후', '사유', '근거', '처리일시', '처리자']].concat(S.db.history.map(function (h) { return [h.date, h.type, member(h.memberId).name, h.before, h.after, h.reason, h.basis, h.at, h.user]; })));
   var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '변동이력'); XLSX.writeFile(wb, '위원 변동이력_' + S.today.replace(/-/g, '') + '.xlsx');
 }
