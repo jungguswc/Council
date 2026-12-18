@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>위원 명단 관리</title>
 <meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#1f5aa6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root { --main:#1f5aa6; --main-l:#e8f0fb; --line:#d5dbe3; --bg:#f4f6f9; --text:#1d2733; --sub:#5c6b7d; --red:#c0392b; --orange:#d9822b; --green:#2e8b57; }
@@ -148,6 +152,7 @@
 
 <script src="logic.js?v=20261201c"></script>
 <script src="config.js?v=20261201c"></script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function(){});</script>
 
 <script>
 var S = { db:null, today:'', user:'', canEdit:false, view:'home',

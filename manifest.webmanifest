@@ -1,0 +1,17 @@
+{
+  "name": "위원 명단 관리",
+  "short_name": "위원관리",
+  "description": "중구지역사회보장협의체 위원 명단 관리",
+  "lang": "ko",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f5aa6",
+  "theme_color": "#1f5aa6",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
