@@ -3,7 +3,7 @@
   "short_name": "위원관리",
   "description": "중구지역사회보장협의체 위원 명단 관리",
   "lang": "ko",
-  "id": "./",
+  "id": "/Council/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

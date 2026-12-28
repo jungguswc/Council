@@ -1,5 +1,5 @@
 // 서비스 워커: PC·휴대폰에 앱으로 설치하기 위한 것. 명단 데이터는 여기 저장하지 않음(구글 시트에서 매번 불러옴).
-const CACHE = 'council-v1';
+const CACHE = 'council-v2';
 self.addEventListener('install', e => { self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('council-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
