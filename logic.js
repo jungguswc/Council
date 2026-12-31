@@ -86,17 +86,22 @@ function L_emptyDb() {
 }
 
 // ---------- 상태 계산 ----------
+/** 기준일에 위촉이 끝나 있는가. 해촉·사임은 그 날짜부터 명단에서 빠지고, 연임·직책변경·소속변경은 endDate(변경 전날)까지 유효 */
+function L_endedOn(a, date) {
+  if (!a.endDate) return false;
+  return (a.endReason === '해촉' || a.endReason === '사임') ? date >= a.endDate : date > a.endDate;
+}
 /** 기준일에 이 위촉 기록이 유효한가 */
 function L_activeOn(a, date) {
   if (!a.from || a.from > date) return false;
-  if (a.endDate && date > a.endDate) return false;
+  if (L_endedOn(a, date)) return false;
   if (a.termEnd && date > a.termEnd) return false;
   return true;
 }
 /** 기준일 기준 상태: 재직 / 해촉 / 사임 / 임기만료 / 위촉예정 / (연임·직책변경·소속변경으로) 종료 */
 function L_status(a, date) {
   if (a.from && date < a.from) return '위촉예정';
-  if (a.endDate && date > a.endDate) return a.endReason || '종료';
+  if (L_endedOn(a, date)) return a.endReason || '종료';
   if (a.termEnd && date > a.termEnd) return '임기만료';
   return '재직';
 }
