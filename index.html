@@ -170,19 +170,20 @@ function backend(fn, args) {
   return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
     .then(function (r) { return r.json(); });
 }
-function call(fn, args, ok, quiet) {
+function call(fn, args, ok, quiet, errHead) {
+  errHead = errHead ? errHead + '\n\n' : '';
   if (!quiet) load(true);
   backend(fn, args).then(function (res) {
     load(false);
     if (res.ok) return ok(res.result);
     if (res.auth) { logoutLocal(); return showLogin(res.error); }
-    alertMsg(res.error);
-  }).catch(function (e) { load(false); alertMsg('서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.\n(' + e.message + ')'); });
+    alertMsg(errHead + res.error);
+  }).catch(function (e) { load(false); alertMsg(errHead + '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.\n(' + e.message + ')'); });
 }
-function op(name, args, done) {
+function op(name, args, done, errHead) {
   call('api', [name, args], function (res) {
     var o = JSON.parse(res); S.db = o.db; toast(o.msg); closeModal(); render(); if (done) done();
-  });
+  }, false, errHead);
 }
 function load(on) { document.getElementById('loading').style.display = on ? 'flex' : 'none'; }
 function toast(m) { var t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(function(){ t.style.display='none'; }, 4000); }
@@ -952,19 +953,36 @@ function formAppoint(mid) {
   if (!needEdit()) return;
   var m = mid ? member(mid) : null, t = S.f.orgType || '실무분과';
   var h = '<h3>' + (m ? esc(m.name) + ' 위원 추가 위촉' : '새 위원 위촉') + '</h3><div class="form">';
-  if (!m) h += '<label class="f">성명 *<input id="x_name"></label><label class="f">소속기관<input id="x_agency"></label><label class="f">직위<input id="x_position"></label><label class="f">휴대폰<input id="x_mobile" placeholder="010-0000-0000"></label><label class="f">사무실<input id="x_office"></label><label class="f">팩스<input id="x_fax"></label><label class="f">이메일<input id="x_email"></label><label class="f w2">주소<input id="x_address"></label>';
+  if (!m) h += '<label class="f">성명 *<input id="x_name"></label><label class="f">소속기관<input id="x_agency"></label><label class="f">직위<input id="x_position"></label><label class="f">휴대폰<input id="x_mobile" placeholder="010-0000-0000"></label><label class="f">사무실<input id="x_office"></label><label class="f">팩스<input id="x_fax"></label><label class="f">이메일<input id="x_email"></label><label class="f w2">주소<input id="x_address"></label>' +
+    '<label class="f">수당 입금 은행<input id="x_bank" placeholder="예: 대구은행"></label><label class="f">계좌번호<input id="x_number" inputmode="text" autocomplete="off" placeholder="숫자와 - 만"></label><label class="f">예금주<input id="x_holder" placeholder="비우면 위원 성명"></label>';
   h += '<label class="f">협의체 구분 *<select id="x_orgType" onchange="document.getElementById(\'x_orgName\').innerHTML=opts(orgNames(this.value))">' + opts(ORG_TYPES, t) + '</select></label>' +
     '<label class="f">분과/동 *<select id="x_orgName">' + opts(orgNames(t), S.f.orgName) + '</select></label>' +
     '<label class="f">직책<select id="x_role">' + opts(L_roles(S.db), '위원') + '</select></label><label class="f">위촉구분<select id="x_kind">' + opts(KINDS, '위촉직') + '</select></label>' +
     '<label class="f">임기 시작 (실무분과는 비움)<input type="date" id="x_termStart" value="' + (NO_TERM_ORGS.indexOf(t) >= 0 ? '' : S.today) + '"></label><label class="f">임기 종료<input type="date" id="x_termEnd"></label><label class="f">참여 시작일<input type="date" id="x_from" value="' + S.today + '"></label>' + reasonFields() + '</div>';
-  if (!m) h += '<div class="muted">이미 등록된 위원이면 [위원 찾기]에서 그 위원을 열어 [추가 위촉]을 눌러 주세요. 그래야 이력이 한 사람으로 이어집니다.</div>';
+  if (!m) h += '<div class="muted">이미 등록된 위원이면 [위원 찾기]에서 그 위원을 열어 [추가 위촉]을 눌러 주세요. 그래야 이력이 한 사람으로 이어집니다.<br>계좌는 비워 두고 나중에 위원 상세의 [계좌 등록]에서 넣어도 됩니다. 관리자만 볼 수 있고, 변동이력에는 계좌번호가 남지 않습니다.</div>';
   h += '<div class="actions"><button class="b" onclick="' + (mid ? 'showMember(\'' + mid + '\')' : 'closeModal()') + '">취소</button><button class="b p" onclick="saveAppoint(\'' + (mid || '') + '\')">위촉 등록</button></div>';
   openModal(h);
 }
 function saveAppoint(mid) {
   var x = { memberId: mid, orgType: v('x_orgType'), orgName: v('x_orgName'), role: v('x_role'), kind: v('x_kind'), termStart: v('x_termStart'), termEnd: v('x_termEnd'), from: v('x_from'), reason: v('x_reason'), basis: v('x_basis') };
   if (!mid) ['name', 'agency', 'position', 'mobile', 'office', 'fax', 'email', 'address'].forEach(function (k) { x[k] = v('x_' + k); });
-  op('appoint', x, mid ? function () { showMember(mid); } : null);
+  if (mid) return op('appoint', x, function () { showMember(mid); });
+  // 계좌는 위촉이 끝난 뒤 [계좌 등록]과 같은 작업으로 저장. 잘못 적었으면 입력 화면을 닫지 않고 바로 알림
+  var ac = { bank: v('x_bank'), number: v('x_number').replace(/\s/g, ''), holder: v('x_holder') };
+  if (!ac.bank && !ac.number) {
+    if (ac.holder) return toast('예금주만 적혀 있습니다. 은행과 계좌번호도 적거나 예금주를 지워 주세요.');
+    return op('appoint', x);
+  }
+  if (!ac.bank || !ac.number) return toast('은행과 계좌번호를 둘 다 적어 주세요. 나중에 넣으려면 둘 다 비워 주세요.');
+  if (!/^[0-9-]+$/.test(ac.number)) return toast('계좌번호는 숫자와 - 만 적어 주세요.');
+  var before = {}; S.db.members.forEach(function (m) { before[m.id] = 1; });
+  op('appoint', x, function () {
+    var hit = S.db.members.filter(function (m) { return !before[m.id] && nameKey(m.name) === nameKey(x.name); });
+    var again = '위촉은 등록되었지만 계좌는 저장하지 못했습니다. [위원 찾기]에서 ' + x.name + ' 위원을 열어 [계좌 등록]을 눌러 주세요.';
+    if (hit.length !== 1) return alertMsg(again);
+    ac.memberId = hit[0].id; ac.reason = '신규 위촉 시 등록'; ac.basis = x.basis;
+    op('setAccount', ac, function () { toast(x.name + ' 위원을 위촉하고 수당 입금 계좌도 저장했습니다.'); }, again);
+  });
 }
 function account(id) { var r = null; (S.db.accounts || []).forEach(function (a) { if (a.memberId === id) r = a; }); return r; }
 function maskNo(n) { n = String(n || ''); return n.length > 4 ? n.slice(0, -4).replace(/\d/g, '*') + n.slice(-4) : n; }
